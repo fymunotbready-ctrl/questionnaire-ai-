@@ -15,34 +15,56 @@ OUT = Path("data/out"); OUT.mkdir(parents=True, exist_ok=True)
 INDEX = Path("data/index.pkl")
 JOBS = {}
 
-PROMPT = """You are completing a customer security questionnaire for a company.
-Answer ONLY using the numbered policy excerpts below. Start with Yes, No, or Partial, then one or two short sentences. Cite excerpts like [1].
-If the excerpts do not clearly answer the question, reply exactly: NOT_FOUND
-
-Excerpts:
-{src}
+VERDICT = """Policy evidence:
+{ev}
 
 Question: {q}
+
+Based ONLY on the evidence, answer with exactly one word: Yes, No, Partial, or Unknown.
+Use Unknown if the evidence does not directly answer the question.
 Answer:"""
+
+SENT_MIN = float(os.environ.get("SENT_MIN", "0.5"))
 
 def auth(k):
     if not k or not hmac.compare_digest(k, KEY):
         raise HTTPException(401, "Invalid access key")
 
+def llm(prompt):
+    """Local only: all inference runs on this machine via Ollama. No outside API."""
+    r = requests.post(rag.OLLAMA_URL, json={"model": rag.LLM_MODEL, "stream": False,
+                      "options": {"temperature": 0, "num_predict": 6}, "prompt": prompt}, timeout=300)
+    return r.json()["response"].strip()
+
 def answer(q):
     if not INDEX.exists():
         return "", "Needs human", 0.0, ""
     hits = rag.search(q, k=4, index=INDEX)
-    top = max((s for _, s in hits), default=0)
-    if top < rag.MIN_SCORE:
+    if not hits or max(s for _, s in hits) < rag.MIN_SCORE:
+        return "", "Needs human", 0.0, ""
+    # sentence-level evidence: the answer text is quoted verbatim from the policy
+    sents = []
+    for c, _ in hits:
+        for t in re.split(r"(?<=[.!?])\s+|\n+", c["text"]):
+            if len(t.split()) >= 5:
+                sents.append((t.strip(), f"{c['source']} {c['loc']}"))
+    if not sents:
+        return "", "Needs human", 0.0, ""
+    emb = rag.embedder()
+    qv = emb.encode([q], normalize_embeddings=True)[0]
+    sv = emb.encode([t for t, _ in sents], normalize_embeddings=True)
+    sims = sv @ qv
+    order = sims.argsort()[::-1][:2]
+    top = float(sims[order[0]])
+    if top < SENT_MIN:
         return "", "Needs human", top, ""
-    src = "\n\n".join(f"[{i}] ({c['source']}, {c['loc']})\n{c['text']}" for i, (c, _) in enumerate(hits, 1))
-    r = requests.post(rag.OLLAMA_URL, json={"model": rag.LLM_MODEL, "stream": False, "options": {"temperature": 0},
-                      "prompt": PROMPT.format(src=src, q=q)}, timeout=300)
-    text = r.json()["response"].strip()
-    if "NOT_FOUND" in text:
+    ev = [sents[i] for i in order if sims[i] >= SENT_MIN]
+    verdict = llm(VERDICT.format(ev="\n".join(f"- {t}" for t, _ in ev), q=q)).split()
+    word = re.sub(r"[^A-Za-z]", "", verdict[0]).capitalize() if verdict else "Unknown"
+    if word not in {"Yes", "No", "Partial"}:
         return "", "Needs human", top, ""
-    refs = "; ".join(f"[{i}] {c['source']} {c['loc']}" for i, (c, _) in enumerate(hits, 1))
+    text = f"{word}. " + " ".join(t for t, _ in ev)
+    refs = "; ".join(dict.fromkeys(r for _, r in ev))
     return text, "Drafted", top, refs
 
 def parse(name, data):
@@ -67,7 +89,7 @@ def run(job, questions):
     for c in ws[1]: c.font = Font(bold=True)
     for r in res:
         ws.append(list(r))
-        ws.cell(ws.max_row, 3).fill = PatternFill("solid", fgColor="C6EFCE" if r[2] == "Drafted" else "FFC7CE")
+        ws.cell(ws.max_row, 3).fill = PatternFill("solid", fgColor={"Drafted": "C6EFCE", "Review": "FFEB9C"}.get(r[2], "FFC7CE"))
     for col, w in zip("ABCDE", (50, 60, 14, 12, 40)): ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=2):
         for c in row: c.alignment = Alignment(wrap_text=True, vertical="top")
