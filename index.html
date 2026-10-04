@@ -19,7 +19,7 @@ button{background:var(--ac);color:#fff;border:0;font-weight:600;cursor:pointer}b
 .bar{height:10px;background:var(--bd);border-radius:6px;overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .4s}
 .sum{display:flex;gap:10px;margin:8px 0}.sum div{flex:1;background:var(--bg);border-radius:10px;padding:10px;text-align:center}.sum b{font-size:22px;display:block}
 .r{border-top:1px solid var(--bd);padding:12px 0}.r .q{font-weight:600}.r .a{margin:6px 0;color:var(--tx)}
-.tag{font-size:11px;padding:3px 8px;border-radius:20px;font-weight:600}.ok{background:#2ecc8f22;color:var(--ok)}.no{background:#ff6b7a22;color:var(--bad)}
+.rv{background:#f5b50022;color:#f5b500}.tag{font-size:11px;padding:3px 8px;border-radius:20px;font-weight:600}.ok{background:#2ecc8f22;color:var(--ok)}.no{background:#ff6b7a22;color:var(--bad)}
 .m{font-size:12px;color:var(--mut)}a.dl{display:inline-block;background:var(--ok);color:#06241a;padding:11px 16px;border-radius:10px;font-weight:700;text-decoration:none;margin-top:8px}
 </style></head><body><div class="w">
 <header><h1>Questionnaire Autopilot</h1><p>Answer customer security questionnaires from your own policies. Every answer cites its source. Unknowns are flagged, never guessed.</p></header>
@@ -53,9 +53,9 @@ async function runQ(){const f=$('qf').files[0];if(!f)return;const fd=new FormDat
 function poll(id){clearTimeout(T);T=setTimeout(async()=>{const j=await api('/api/job/'+id);
  $('bar').style.width=(j.done/j.total*100)+'%';$('pt').textContent=`${j.done} of ${j.total} answered`;
  if(!j.finished)return poll(id);$('qb').disabled=false;show(id,j)},2000)}
-function show(id,j){$('res').hidden=false;$('n1').textContent=j.rows.filter(r=>r.status=='Drafted').length;$('n2').textContent=j.rows.filter(r=>r.status!='Drafted').length;
+function show(id,j){$('res').hidden=false;$('n1').textContent=j.rows.filter(r=>r.status=='Drafted').length;$('n2').textContent=j.rows.filter(r=>r.status=='Needs human').length;
  $('dl').href=`/api/download/${id}?key=${encodeURIComponent(K)}`;
- $('rows').innerHTML=j.rows.map(r=>`<div class="r"><div class="q">${E(r.q)} <span class="tag ${r.status=='Drafted'?'ok':'no'}">${r.status}</span></div>
+ $('rows').innerHTML=j.rows.map(r=>`<div class="r"><div class="q">${E(r.q)} <span class="tag ${r.status=='Drafted'?'ok':r.status=='Review'?'rv':'no'}">${r.status}</span></div>
  <div class="a">${E(r.a)||'<span class="m">Not covered by your policies. Needs a human answer.</span>'}</div><div class="m">${E(r.src)}</div></div>`).join('')}
 if(K){$('k').value=K;login()}
 </script></body></html>

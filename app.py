@@ -59,7 +59,7 @@ def answer(q):
         return "", "Needs human", cov, ""
     quote = " ".join(t for t, _ in ev)
     refs = "; ".join(dict.fromkeys(r for _, r in ev))
-    if q.split()[0].lower() not in YESNO:        # "how/what/when" questions: quote only
+    if not os.environ.get("VERDICT") or q.split()[0].lower() not in YESNO:  # "how/what/when" questions: quote only
         return quote, "Drafted", cov, refs
     try:
         out = llm(VERDICT.format(ev="\n".join(f"- {t}" for t, _ in ev), q=q)).split()
