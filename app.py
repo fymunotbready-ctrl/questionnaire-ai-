@@ -6,7 +6,7 @@ import requests, openpyxl
 from openpyxl.styles import PatternFill, Font, Alignment
 from fastapi import FastAPI, UploadFile, File, Header, HTTPException
 from fastapi.responses import FileResponse
-import rag
+import rag, evidence
 
 app = FastAPI()
 KEY = os.environ.get("APP_KEY", "change-me")
@@ -24,48 +24,51 @@ Based ONLY on the evidence, answer with exactly one word: Yes, No, Partial, or U
 Use Unknown if the evidence does not directly answer the question.
 Answer:"""
 
-SENT_MIN = float(os.environ.get("SENT_MIN", "0.5"))
 
 def auth(k):
     if not k or not hmac.compare_digest(k, KEY):
         raise HTTPException(401, "Invalid access key")
 
 def llm(prompt):
-    """Local only: all inference runs on this machine via Ollama. No outside API."""
-    r = requests.post(rag.OLLAMA_URL, json={"model": rag.LLM_MODEL, "stream": False,
-                      "options": {"temperature": 0, "num_predict": 6}, "prompt": prompt}, timeout=300)
-    return r.json()["response"].strip()
+    """Local only: inference runs on this machine via Ollama. Retries while the model loads."""
+    import time
+    err = "no response"
+    for _ in range(4):
+        try:
+            r = requests.post(rag.OLLAMA_URL, json={"model": rag.LLM_MODEL, "stream": False,
+                              "options": {"temperature": 0, "num_predict": 6}, "prompt": prompt}, timeout=300)
+            data = r.json()
+            if "response" in data:
+                return data["response"].strip()
+            err = str(data.get("error", err))
+        except Exception as e:
+            err = str(e)
+        time.sleep(6)
+    raise RuntimeError(err)
+
+YESNO = {"do", "does", "did", "is", "are", "can", "have", "has", "will", "should", "was", "were", "could"}
+COV_MIN = float(os.environ.get("COV_MIN", "0.3"))
 
 def answer(q):
     if not INDEX.exists():
         return "", "Needs human", 0.0, ""
-    hits = rag.search(q, k=4, index=INDEX)
-    if not hits or max(s for _, s in hits) < rag.MIN_SCORE:
-        return "", "Needs human", 0.0, ""
-    # sentence-level evidence: the answer text is quoted verbatim from the policy
-    sents = []
-    for c, _ in hits:
-        for t in re.split(r"(?<=[.!?])\s+|\n+", c["text"]):
-            if len(t.split()) >= 5:
-                sents.append((t.strip(), f"{c['source']} {c['loc']}"))
-    if not sents:
-        return "", "Needs human", 0.0, ""
-    emb = rag.embedder()
-    qv = emb.encode([q], normalize_embeddings=True)[0]
-    sv = emb.encode([t for t, _ in sents], normalize_embeddings=True)
-    sims = sv @ qv
-    order = sims.argsort()[::-1][:2]
-    top = float(sims[order[0]])
-    if top < SENT_MIN:
-        return "", "Needs human", top, ""
-    ev = [sents[i] for i in order if sims[i] >= SENT_MIN]
-    verdict = llm(VERDICT.format(ev="\n".join(f"- {t}" for t, _ in ev), q=q)).split()
-    word = re.sub(r"[^A-Za-z]", "", verdict[0]).capitalize() if verdict else "Unknown"
-    if word not in {"Yes", "No", "Partial"}:
-        return "", "Needs human", top, ""
-    text = f"{word}. " + " ".join(t for t, _ in ev)
+    hits = rag.search(q, k=6, index=INDEX)
+    items = [(c["text"], f"{c['source']} {c['loc']}") for c, _ in hits]
+    ev, cov = evidence.pick(q, items, cov_min=COV_MIN)
+    if not ev:
+        return "", "Needs human", cov, ""
+    quote = " ".join(t for t, _ in ev)
     refs = "; ".join(dict.fromkeys(r for _, r in ev))
-    return text, "Drafted", top, refs
+    if q.split()[0].lower() not in YESNO:        # "how/what/when" questions: quote only
+        return quote, "Drafted", cov, refs
+    try:
+        out = llm(VERDICT.format(ev="\n".join(f"- {t}" for t, _ in ev), q=q)).split()
+    except Exception:
+        return quote, "Review", cov, refs
+    word = re.sub(r"[^A-Za-z]", "", out[0]).capitalize() if out else ""
+    if word not in {"Yes", "No", "Partial"}:
+        return quote, "Review", cov, refs
+    return f"{word}. {quote}", "Drafted", cov, refs
 
 def parse(name, data):
     if name.lower().endswith(".csv"):
