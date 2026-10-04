@@ -1,0 +1,13 @@
+Acme Information Security Policy
+
+Access control: All employees must use multi-factor authentication (MFA) for email, source code, and cloud consoles. Access is granted on a least-privilege basis and reviewed every quarter. Accounts of departing employees are disabled within 24 hours.
+
+Data protection: Customer data is encrypted at rest using AES-256 and in transit using TLS 1.2 or higher. Encryption keys are managed in a cloud key management service and rotated every 12 months.
+
+Backups and recovery: Production databases are backed up daily and retained for 30 days. Backups are tested every six months. The recovery time objective is 8 hours and the recovery point objective is 24 hours.
+
+Incident response: Security incidents must be reported to the security team immediately. Affected customers are notified within 72 hours of confirming a breach involving their data.
+
+Employee security: All employees complete security awareness training at hire and annually. Background checks are performed for all new hires, where legally permitted.
+
+Vulnerability management: Production systems are scanned for vulnerabilities weekly. Critical vulnerabilities are patched within 7 days. An independent penetration test is performed once a year.
