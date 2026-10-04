@@ -1,8 +1,0 @@
-ID,Question
-1,Do you enforce multi-factor authentication for employees?
-2,Is customer data encrypted at rest and in transit?
-3,How often are backups performed and tested?
-4,Within what timeframe do you notify customers of a data breach?
-5,Do you perform annual penetration testing?
-6,Do you hold a SOC 2 Type II report?
-7,Do you have a physical data center security policy?
